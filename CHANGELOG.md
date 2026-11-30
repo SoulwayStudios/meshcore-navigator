@@ -7,6 +7,17 @@ and this project follows semantic versioning with automated build increments:
 - **Patch (+0.0.1)**: Routine bug fixes, UI adjustments, maintenance, and regular GitHub commits.
 - **Minor (+0.1.0)**: Substantial new features and architectural additions.
 
+## [0.11.4] - 2026-11-30
+
+### Fixed
+- **Null SNR Startup & Channel-Load Crash Fix (Issue #17)**:
+  - Guarded `MessageBubble._init_ui` and `NodeInfoDialog._init_ui` in `meshcore_tray/ui/chat_widget.py` against `None` or non-numeric `snr`/`rssi` metadata values (omitting missing SNR badges on chat bubbles and rendering `N/A` in `NodeInfoDialog` instead of crashing with `TypeError`).
+- **MQTT Telemetry Ingestion & SQLite Persistence**:
+  - Updated `MqttService._on_message` in `meshcore_tray/core/mqtt_service.py` so `"snr"` and `"rssi"` keys are only written to message metadata when non-`None`, preventing `{"snr": null, "rssi": null}` from being persisted.
+  - Hardened `Storage.save_message` and docked-companion backfill in `meshcore_tray/storage.py` so null telemetry never overwrites existing contact `snr_db`/`rssi_dbm` with `NULL`, defaults cleanly to `0.0` / `-100.0`, and invalidates the contact lookup cache when recording contacts.
+- **Cross-App Null Telemetry Hardening**:
+  - Added shared `safe_float` in `meshcore_tray/core/models.py` and hardened `RepeaterConsoleWidget`, `NavDock`, `DMsView`, `HeardFloodsView`, `MeshMapWidget`, `RoomServersView`, `PixooRenderer`, and `MeshCoreDriver` against `None` and non-numeric SNR/RSSI values.
+
 ## [0.11.3] - 2026-10-22
 
 ### Fixed

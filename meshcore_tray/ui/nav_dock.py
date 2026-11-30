@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (
 )
 
 from meshcore_tray.config import AppConfig
-from meshcore_tray.core.models import is_room_server_contact
+from meshcore_tray.core.models import is_room_server_contact, safe_float
 from meshcore_tray.ui.avatar_generator import get_contact_avatar_icon
 
 logger = logging.getLogger("meshcore_tray.nav_dock")
@@ -1066,8 +1066,10 @@ class NavDockWidget(QWidget):
             hw_line = f"\n📟 Hardware: {hw_model}" if hw_model else ""
 
             # RF / Signal info if available
-            snr = getattr(contact, "snr_db", 0.0) if not isinstance(contact, dict) else contact.get("snr_db", 0.0)
-            rssi = getattr(contact, "rssi_dbm", -100.0) if not isinstance(contact, dict) else contact.get("rssi_dbm", -100.0)
+            raw_snr = getattr(contact, "snr_db", 0.0) if not isinstance(contact, dict) else contact.get("snr_db", 0.0)
+            raw_rssi = getattr(contact, "rssi_dbm", -100.0) if not isinstance(contact, dict) else contact.get("rssi_dbm", -100.0)
+            snr = safe_float(raw_snr, 0.0)
+            rssi = safe_float(raw_rssi, -100.0)
             rf_line = ""
             if snr != 0.0 or rssi != -100.0:
                 rf_line = f"\n📶 Signal: {rssi:.0f} dBm (SNR {snr:+.1f} dB)"

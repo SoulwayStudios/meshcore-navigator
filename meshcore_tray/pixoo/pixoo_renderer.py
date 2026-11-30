@@ -10,7 +10,7 @@ import time
 from typing import Dict, List, Optional, Tuple
 from PIL import Image, ImageDraw
 
-from meshcore_tray.core.models import MessageEnvelope, NeighbourInfo, TelemetryEnvelope
+from meshcore_tray.core.models import MessageEnvelope, NeighbourInfo, TelemetryEnvelope, safe_float
 from meshcore_tray.pixoo.pixel_fonts import (
     FONT_4X6, GLYPH_STAR, GLYPH_ANTENNA, GLYPH_PEOPLE, hex_to_rgb
 )
@@ -672,13 +672,14 @@ class PixooRenderer:
         y_offset = 12
         for n in neighbours:
             alias_str = (n.alias or n.node_id)[:6]
-            snr_str = f"{n.snr_db:+.1f}dB"
-            snr_col = green if n.snr_db >= 5.0 else (yellow if n.snr_db >= 0.0 else red)
+            snr_db = safe_float(getattr(n, "snr_db", 0.0), 0.0)
+            snr_str = f"{snr_db:+.1f}dB"
+            snr_col = green if snr_db >= 5.0 else (yellow if snr_db >= 0.0 else red)
 
             self._draw_text(img, alias_str, 2, y_offset, (220, 230, 240))
             self._draw_text(img, snr_str, 32, y_offset, snr_col)
 
-            bar_len = min(5, max(1, int((n.snr_db + 10) / 4)))
+            bar_len = min(5, max(1, int((snr_db + 10) / 4)))
             for b in range(bar_len):
                 draw.point((57 + b, y_offset + 3), fill=snr_col)
 

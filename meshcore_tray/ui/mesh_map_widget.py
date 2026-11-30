@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from meshcore_tray.config import AppConfig
+from meshcore_tray.core.models import safe_float
 
 import math
 import time
@@ -17432,7 +17433,8 @@ class MeshMapWidget(QWidget):
             self.activity_timeline_dock.record_packet()
 
         hops_str = " ➔ ".join(path.hop_nodes) if path.hop_nodes else f"{len(path.coordinates or [])} hops"
-        snr_text = f" ({path.hop_snrs[0]:+.1f} dB)" if path.hop_snrs else ""
+        first_snr = safe_float(path.hop_snrs[0]) if path.hop_snrs else None
+        snr_text = f" ({first_snr:+.1f} dB)" if first_snr is not None else ""
         t_str = datetime.now().strftime("%H:%M:%S")
 
         self.watcher_status.setText(f"[{t_str}] ⚡ {path.route_type}: {hops_str}{snr_text}")

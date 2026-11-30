@@ -656,6 +656,11 @@ class MqttService:
             norm_c = "Public" if str(raw_c).strip().lower().lstrip("#") == "public" else (raw_c if str(raw_c).startswith("#") else f"#{raw_c}")
             hops_count = len(decoded.path.hops) if (decoded and decoded.path and decoded.path.hops) else 0
             sender_disp = (decoded.payload.sender if (decoded and decoded.payload) else None) or sender_name
+            msg_meta: Dict[str, Any] = {"hops": hops_count, "sources": ["mqtt"]}
+            if snr_hint is not None:
+                msg_meta["snr"] = snr_hint
+            if rssi_hint is not None:
+                msg_meta["rssi"] = rssi_hint
             msg_obj = MessageEnvelope(
                 id=path_info.packet_id,
                 channel=norm_c,
@@ -664,7 +669,7 @@ class MqttService:
                 text=msg_text_to_save,
                 timestamp=datetime.now(timezone.utc).isoformat(),
                 source_driver="mqtt",
-                metadata={"snr": snr_hint, "rssi": rssi_hint, "hops": hops_count, "sources": ["mqtt"]}
+                metadata=msg_meta
             )
             # Check if user is currently joined to this channel
             is_joined = True

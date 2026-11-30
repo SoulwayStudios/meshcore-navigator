@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (
 )
 
 from meshcore_tray.config import AppConfig
-from meshcore_tray.core.models import NodeContact, MessageEnvelope, is_room_server_contact
+from meshcore_tray.core.models import NodeContact, MessageEnvelope, is_room_server_contact, safe_float
 from meshcore_tray.core.event_bus import bus, EventType
 from meshcore_tray.ui.chat_widget import ChatWidget
 from meshcore_tray.ui.composer import PowerComposer
@@ -160,8 +160,8 @@ class ContactItemWidget(QWidget):
         role_desc = "🏢 Room Server" if is_room else ("📡 Repeater Node" if is_rep else "👤 User / Client Node")
         hw_model = getattr(contact, "hw_model", "") or getattr(contact, "hardware", "")
         hw_line = f"\n📟 Hardware: {hw_model}" if hw_model else ""
-        snr = getattr(contact, "snr_db", 0.0)
-        rssi = getattr(contact, "rssi_dbm", -100.0)
+        snr = safe_float(getattr(contact, "snr_db", 0.0), 0.0)
+        rssi = safe_float(getattr(contact, "rssi_dbm", -100.0), -100.0)
         rf_line = f"\n📶 Signal: {rssi:.0f} dBm (SNR {snr:+.1f} dB)" if (snr != 0.0 or rssi != -100.0) else ""
         hops = getattr(contact, "out_path_len", -1)
         hops_line = f"\n🔀 Path: {hops} hop{'s' if hops != 1 else ''}" if hops >= 0 else ""

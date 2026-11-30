@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from meshcore_tray.config import AppConfig
-from meshcore_tray.core.models import NodeContact, MessageEnvelope, is_room_server_contact
+from meshcore_tray.core.models import NodeContact, MessageEnvelope, is_room_server_contact, safe_float
 from meshcore_tray.core.event_bus import bus, EventType
 from meshcore_tray.ui.avatar_generator import get_contact_avatar_icon
 from meshcore_tray.ui.link_parser import format_message_text_with_links
@@ -185,9 +185,10 @@ class MessageBubbleWidget(QFrame):
         top_row.addStretch()
 
         # Signal info if available
-        snr = self.message.metadata.get("snr")
+        meta = self.message.metadata if isinstance(self.message.metadata, dict) else {}
+        snr = safe_float(meta.get("snr"))
         if snr is not None:
-            lbl_sig = QLabel(f"SNR: {float(snr):+.1f} dB")
+            lbl_sig = QLabel(f"SNR: {snr:+.1f} dB")
             lbl_sig.setStyleSheet("color: #64748B; font-size: 10px;")
             top_row.addWidget(lbl_sig)
 

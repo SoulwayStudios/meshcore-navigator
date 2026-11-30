@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from meshcore_tray.core.event_bus import bus, EventType
-from meshcore_tray.core.models import PacketPathInfo
+from meshcore_tray.core.models import PacketPathInfo, safe_float
 from meshcore_tray.core.packet_decoder import (
     PacketDecoder, DecodedPacket, generate_field_breakdown,
     decode_meshcore_packet, TYPE_COLORS
@@ -156,10 +156,11 @@ class FloodRowWidget(QFrame):
 
         # SNR Metric if available
         if self.path.hop_snrs:
-            snr_val = self.path.hop_snrs[0]
-            self.lbl_snr = QLabel(f"{snr_val:+.1f} dB")
-            self.lbl_snr.setStyleSheet("color: #FBBF24; font-family: monospace; font-size: 11px; font-weight: bold;")
-            hdr_layout.addWidget(self.lbl_snr)
+            snr_val = safe_float(self.path.hop_snrs[0])
+            if snr_val is not None:
+                self.lbl_snr = QLabel(f"{snr_val:+.1f} dB")
+                self.lbl_snr.setStyleSheet("color: #FBBF24; font-family: monospace; font-size: 11px; font-weight: bold;")
+                hdr_layout.addWidget(self.lbl_snr)
 
         layout.addLayout(hdr_layout)
 
@@ -561,7 +562,9 @@ class ByteInspectorDrawer(QFrame):
                 {"offset": 3, "field": "Hop Chain", "value": " ➔ ".join(path.hop_nodes) if path.hop_nodes else "Direct", "desc": f"{hops_count} intermediate repeaters"}
             ]
             if path.hop_snrs:
-                breakdown.append({"offset": 4, "field": "Link SNR", "value": f"{path.hop_snrs[0]:+.1f} dB", "desc": "First hop signal-to-noise ratio"})
+                first_snr = safe_float(path.hop_snrs[0])
+                if first_snr is not None:
+                    breakdown.append({"offset": 4, "field": "Link SNR", "value": f"{first_snr:+.1f} dB", "desc": "First hop signal-to-noise ratio"})
 
         self.table.setRowCount(len(breakdown))
         for r_idx, item in enumerate(breakdown):

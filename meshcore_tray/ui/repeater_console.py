@@ -1,6 +1,7 @@
 """Repeater Console & Login Widget for MeshCore Repeaters."""
 
 import html
+import math
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -14,6 +15,16 @@ from meshcore_tray.core.event_bus import bus, EventType
 from meshcore_tray.core.models import NodeContact, MessageEnvelope
 from meshcore_tray.ui.avatar_generator import get_contact_avatar_icon
 from meshcore_tray.ui.link_parser import format_message_text_with_links
+
+
+def _safe_float(val) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
 
 
 class RepeaterConsoleWidget(QWidget):
@@ -275,8 +286,16 @@ class RepeaterConsoleWidget(QWidget):
                 self.icon_lbl.setText("📡")
                 self.icon_lbl.setStyleSheet("font-size: 36px; background: transparent; border: none;")
 
-        snr_col = "#3FB950" if contact.snr_db >= 0 else "#D29922"
-        self.telemetry_badge.setText(f"SNR: {contact.snr_db:+.1f} dB • RSSI: {contact.rssi_dbm:.1f} dBm")
+        snr_db = _safe_float(getattr(contact, "snr_db", None))
+        rssi_dbm = _safe_float(getattr(contact, "rssi_dbm", None))
+        if snr_db is not None or rssi_dbm is not None:
+            snr_col = "#3FB950" if (snr_db is not None and snr_db >= 0) else ("#D29922" if snr_db is not None else "#8B949E")
+            snr_txt = f"SNR: {snr_db:+.1f} dB" if snr_db is not None else "SNR: N/A"
+            rssi_txt = f"RSSI: {rssi_dbm:.1f} dBm" if rssi_dbm is not None else "RSSI: N/A"
+            self.telemetry_badge.setText(f"{snr_txt} • {rssi_txt}")
+        else:
+            snr_col = "#8B949E"
+            self.telemetry_badge.setText("SNR: N/A • RSSI: N/A")
         self.telemetry_badge.setStyleSheet(
             f"background-color: #161B22; color: {snr_col}; border: 1px solid {snr_col}; "
             "border-radius: 6px; padding: 4px 10px; font-weight: bold; font-size: 11px;"
@@ -320,14 +339,15 @@ class RepeaterConsoleWidget(QWidget):
                     t_str = msg.timestamp[11:19] if len(msg.timestamp) >= 19 else t_str
 
             # Update telemetry badge if SNR/RSSI present
-            if msg.metadata and ("snr" in msg.metadata or "rssi" in msg.metadata):
-                snr_val = msg.metadata.get("snr")
-                rssi_val = msg.metadata.get("rssi")
+            msg_meta = msg.metadata if isinstance(msg.metadata, dict) else {}
+            snr_val = _safe_float(msg_meta.get("snr"))
+            rssi_val = _safe_float(msg_meta.get("rssi"))
+            if snr_val is not None or rssi_val is not None:
                 parts = []
                 if snr_val is not None:
                     parts.append(f"SNR: {snr_val:+.1f} dB")
                 if rssi_val is not None:
-                    parts.append(f"RSSI: {rssi_val} dBm")
+                    parts.append(f"RSSI: {rssi_val:.1f} dBm")
                 if parts:
                     self.telemetry_badge.setText(" • ".join(parts))
                     self.telemetry_badge.setStyleSheet(
@@ -335,7 +355,7 @@ class RepeaterConsoleWidget(QWidget):
                         "border-radius: 6px; padding: 4px 10px; font-weight: bold; font-size: 11px;"
                     )
 
-            snr_str = f" <span style='color: #6E7681;'>[{msg.metadata.get('snr', 0):+.1f}dB]</span>" if (msg.metadata and "snr" in msg.metadata) else ""
+            snr_str = f" <span style='color: #6E7681;'>[{snr_val:+.1f}dB]</span>" if snr_val is not None else ""
             lines = clean_text.splitlines()
             if lines:
                 first_color = "#3FB950" if any(k in lines[0] for k in ["✅", "📊", "🌐", "ℹ️", "🔋", "🧭"]) else "#58A6FF"

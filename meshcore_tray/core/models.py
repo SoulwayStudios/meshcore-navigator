@@ -3,7 +3,19 @@
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 import json
+import math
 from typing import Any, Dict, List, Optional, Union
+
+
+def safe_float(val: Any, default: Optional[float] = None) -> Optional[float]:
+    """Safely converts a value to a finite float, returning default if None/bool/invalid."""
+    if val is None or isinstance(val, bool):
+        return default
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else default
+    except (TypeError, ValueError):
+        return default
 
 
 def current_iso_time() -> str:

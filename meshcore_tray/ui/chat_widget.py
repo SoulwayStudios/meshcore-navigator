@@ -2,6 +2,7 @@
 
 import html
 import logging
+import math
 from datetime import datetime, timezone
 import re
 from typing import List, Optional
@@ -18,6 +19,16 @@ from meshcore_tray.ui.avatar_generator import get_contact_avatar_icon
 from meshcore_tray.ui.link_parser import format_message_text_with_links, extract_urls
 
 logger = logging.getLogger("meshcore_tray.chat_widget")
+
+
+def _safe_float(val) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
 
 
 def insert_break_opportunities(text: str, max_chunk: int = 16) -> str:
@@ -165,11 +176,16 @@ class NodeInfoDialog(QDialog):
         chan_str = f"#{self.msg.channel.lstrip('#')}" if not self.msg.is_direct_message else "Direct Message"
         form.addRow("<b>Channel Source:</b>", QLabel(chan_str))
 
-        snr = self.msg.metadata.get("snr", 0.0) if self.msg.metadata else 0.0
-        rssi = self.msg.metadata.get("rssi", -100.0) if self.msg.metadata else -100.0
-        snr_color = "#3FB950" if snr >= 0 else "#D29922"
-        form.addRow("<b>SNR / Signal Quality:</b>", QLabel(f"<span style='color:{snr_color}; font-weight:bold;'>{snr:+.1f} dB</span>"))
-        form.addRow("<b>RSSI / Signal Level:</b>", QLabel(f"{rssi:.1f} dBm"))
+        meta = self.msg.metadata if isinstance(self.msg.metadata, dict) else {}
+        snr = _safe_float(meta.get("snr"))
+        rssi = _safe_float(meta.get("rssi"))
+        if snr is not None:
+            snr_color = "#3FB950" if snr >= 0 else "#D29922"
+            snr_html = f"<span style='color:{snr_color}; font-weight:bold;'>{snr:+.1f} dB</span>"
+        else:
+            snr_html = "<span style='color:#8B949E;'>N/A</span>"
+        form.addRow("<b>SNR / Signal Quality:</b>", QLabel(snr_html))
+        form.addRow("<b>RSSI / Signal Level:</b>", QLabel(f"{rssi:.1f} dBm" if rssi is not None else "N/A"))
 
         rep_status = "Repeater Node [Rep]" if (contact and contact.is_repeater) else "Standard Mesh Node"
         form.addRow("<b>Node Type:</b>", QLabel(rep_status))
@@ -333,8 +349,8 @@ class MessageBubble(QFrame):
             header.addWidget(self.repeats_badge)
 
         # Telemetry badge if available (SNR/RSSI)
-        if self.msg.metadata and "snr" in self.msg.metadata:
-            snr_val = self.msg.metadata["snr"]
+        snr_val = _safe_float(self.msg.metadata.get("snr")) if isinstance(self.msg.metadata, dict) else None
+        if snr_val is not None:
             snr_col = getattr(self.config.app_colors, "message_snr_color", "#3FB950") if (self.config and hasattr(self.config, "app_colors")) else "#3FB950"
             telem_lbl = QLabel(f"SNR: {snr_val:+.1f}dB")
             telem_lbl.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)

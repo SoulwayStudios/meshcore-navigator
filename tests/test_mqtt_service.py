@@ -701,5 +701,55 @@ def test_mqtt_service_req_packet_formatting(temp_storage):
     assert "via @M7YCD-DL5-ROOM-OBS" in p.sender_name
 
 
+def test_mqtt_chat_message_without_snr_omits_null_metadata_and_renders_in_chat(temp_storage):
+    """Verifies MQTT messages lacking SNR/RSSI do not persist null telemetry and render cleanly in ChatWidget."""
+    from PyQt6.QtWidgets import QApplication
+    from meshcore_tray.ui.chat_widget import ChatWidget
+
+    app = QApplication.instance() or QApplication([])
+
+    config = AppConfig()
+    config.mqtt.enabled = True
+    service = MqttService(config=config, storage=temp_storage)
+
+    class FakeMsg:
+        def __init__(self, payload_dict):
+            self.topic = "meshcore/public/OBS1/packets"
+            self.payload = json.dumps(payload_dict).encode("utf-8")
+
+    # 1. JSON chat message with no snr/rssi keys
+    service._on_message(None, None, FakeMsg({
+        "raw": "1501A1008899DEADBEEF",
+        "sender": "node_no_snr",
+        "channel": "#yorkshire",
+        "text": "Hello from Yorkshire without SNR",
+    }))
+    # 2. JSON chat message with explicit null snr/rssi
+    service._on_message(None, None, FakeMsg({
+        "raw": "1501A1008899CAFEBABE",
+        "sender": "node_null_snr",
+        "channel": "#yorkshire",
+        "text": "Hello from Yorkshire with null SNR",
+        "snr": None,
+        "rssi": None,
+    }))
+
+    saved = temp_storage.get_messages("#yorkshire", limit=10)
+    assert len(saved) == 2
+    for m in saved:
+        assert "snr" not in m.metadata
+        assert "rssi" not in m.metadata
+
+    for sid in ("node_no_snr", "node_null_snr"):
+        contact = temp_storage.get_contact(sid)
+        assert contact is not None
+        assert contact.snr_db == 0.0
+        assert contact.rssi_dbm == -100.0
+
+    chat = ChatWidget(storage=temp_storage, config=config)
+    chat.set_target("#yorkshire")
+    assert len(chat._bubbles) == 2
+
+
 
 

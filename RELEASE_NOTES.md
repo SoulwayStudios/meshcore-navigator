@@ -4,6 +4,15 @@
 
 ---
 
+## 🌟 What's New in v0.11.4
+
+### 🐛 Null SNR Startup & Channel-Load Crash Fix (Issue #17)
+- **Safe Chat & Node Telemetry Rendering**: Guarded `MessageBubble` and `NodeInfoDialog` in `meshcore_tray/ui/chat_widget.py` against `None` or non-numeric `snr`/`rssi` metadata values so loading channels or starting the app with existing local message history containing null SNR values no longer crashes with `TypeError`.
+- **Root-Cause MQTT & SQLite Telemetry Fix**: Stopped `MqttService` from persisting `{"snr": null, "rssi": null}` when broker payloads omit RF telemetry, and hardened `Storage.save_message` so missing telemetry preserves existing contact signal stats instead of storing `NULL`.
+- **Cross-UI & Driver Telemetry Hardening**: Added a shared `safe_float` helper and hardened SNR/RSSI parsing and formatting across `RepeaterConsoleWidget`, `NavDock`, `DMsView`, `HeardFloodsView`, `MeshMapWidget`, `RoomServersView`, `PixooRenderer`, and `MeshCoreDriver`.
+
+---
+
 ## 🌟 What's New in v0.11.3
 
 ### ✈️ ADS-B Tactical Alert Audio Path Parsing Hardening (Issues #13 & #15)

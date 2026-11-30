@@ -13,7 +13,8 @@ import meshcore
 from meshcore.events import Event, EventType as McEventType
 from meshcore_tray.core.models import (
     ChannelInfo, MessageEnvelope, NeighbourInfo, NodeContact, TelemetryEnvelope, PacketPathInfo, DockedCompanionInfo,
-    is_valid_alias, is_valid_node_id, is_valid_coordinate, is_plausible_rf_coordinate, is_room_server_contact
+    is_valid_alias, is_valid_node_id, is_valid_coordinate, is_plausible_rf_coordinate, is_room_server_contact,
+    safe_float
 )
 from meshcore_tray.core.event_bus import bus, EventType
 from meshcore_tray.core.packet_decoder import decode_meshcore_packet, build_known_channel_keys
@@ -520,8 +521,10 @@ class MeshCoreDriver(BaseRadioDriver):
             raw = self._extract_payload(event_data)
             raw_text = str(raw.get("text", raw.get("message", "")))
             channel_idx = int(raw.get("channel_idx", raw.get("channel_id", 0)))
-            snr = float(raw.get("SNR", raw.get("snr", 0.0)))
-            rssi = float(raw.get("RSSI", raw.get("rssi", -100.0)))
+            raw_snr = raw.get("SNR") if raw.get("SNR") is not None else raw.get("snr")
+            raw_rssi = raw.get("RSSI") if raw.get("RSSI") is not None else raw.get("rssi")
+            snr = safe_float(raw_snr, 0.0)
+            rssi = safe_float(raw_rssi, -100.0)
             sender_ts = int(raw.get("sender_timestamp", 0))
 
             channel_name = "Public" if channel_idx == 0 else f"#channel_{channel_idx}"
@@ -804,8 +807,10 @@ class MeshCoreDriver(BaseRadioDriver):
             raw = self._extract_payload(event_data)
             pubkey_prefix = str(raw.get("pubkey_prefix", raw.get("src", "Unknown")))
             text = str(raw.get("text", raw.get("message", "")))
-            snr = float(raw.get("SNR", raw.get("snr", 0.0)))
-            rssi = float(raw.get("RSSI", raw.get("rssi", -100.0)))
+            raw_snr = raw.get("SNR") if raw.get("SNR") is not None else raw.get("snr")
+            raw_rssi = raw.get("RSSI") if raw.get("RSSI") is not None else raw.get("rssi")
+            snr = safe_float(raw_snr, 0.0)
+            rssi = safe_float(raw_rssi, -100.0)
             sender_ts = int(raw.get("sender_timestamp", 0))
 
             sender_name = pubkey_prefix
@@ -1146,7 +1151,7 @@ class MeshCoreDriver(BaseRadioDriver):
                 coding_rate=str(raw.get("coding_rate", "4/5")),
                 tx_power_dbm=int(raw.get("tx_power_dbm", 22)),
                 noise_floor_dbm=float(raw.get("noise_floor_dbm", -118.0)),
-                snr_db=float(raw.get("snr", 9.5)),
+                snr_db=safe_float(raw.get("snr"), 9.5),
                 battery_pct=int(raw.get("battery_pct", 100))
             )
             if self.storage:
@@ -1466,8 +1471,8 @@ class MeshCoreDriver(BaseRadioDriver):
             info = NeighbourInfo(
                 node_id=pubkey[:12],
                 alias=alias,
-                snr_db=float(raw.get("snr", 0.0)),
-                rssi_dbm=float(raw.get("rssi", -100.0)),
+                snr_db=safe_float(raw.get("snr"), 0.0),
+                rssi_dbm=safe_float(raw.get("rssi"), -100.0),
                 last_heard_ts=datetime.now(timezone.utc).isoformat(),
                 is_repeater=is_rep,
                 is_room_server=is_room,
@@ -1529,7 +1534,7 @@ class MeshCoreDriver(BaseRadioDriver):
                 sender_name=f"@{alias} (Advert)",
                 timestamp=datetime.now(timezone.utc).isoformat(),
                 hop_nodes=adv_hops,
-                hop_snrs=[float(raw.get("snr", 0.0))],
+                hop_snrs=[safe_float(raw.get("snr"), 0.0)],
                 route_type="FLOOD",
                 coordinates=coords,
                 payload_type="ADVERT",
@@ -1889,7 +1894,8 @@ class MeshCoreDriver(BaseRadioDriver):
             channel_idx = int(raw.get("channel_idx", 0))
             payload_hex = str(raw.get("payload", "") or "")
             data_type = raw.get("data_type", 0)
-            snr = float(raw.get("SNR", 0.0))
+            raw_snr = raw.get("SNR") if raw.get("SNR") is not None else raw.get("snr")
+            snr = safe_float(raw_snr, 0.0)
 
             try:
                 text = bytes.fromhex(payload_hex).decode("utf-8")
@@ -1929,7 +1935,7 @@ class MeshCoreDriver(BaseRadioDriver):
             if not isinstance(data, dict):
                 return
             path_hashes = data.get("path_hashes", [])
-            path_snrs = [float(s) for s in data.get("path_snrs", [])]
+            path_snrs = [s for s in (safe_float(x) for x in (data.get("path_snrs") or [])) if s is not None]
             tag = data.get("tag", "")
 
             # vendor/meshcore_py returns a list of node dicts in "path": [{"hash": "..."}, ...]
@@ -1939,7 +1945,9 @@ class MeshCoreDriver(BaseRadioDriver):
                         if "hash" in p_item:
                             path_hashes.append(p_item["hash"])
                         if "snr" in p_item:
-                            path_snrs.append(float(p_item["snr"]))
+                            s_val = safe_float(p_item["snr"])
+                            if s_val is not None:
+                                path_snrs.append(s_val)
 
             raw_hops = []
             for h in path_hashes:
@@ -2045,8 +2053,8 @@ class MeshCoreDriver(BaseRadioDriver):
                 info = NeighbourInfo(
                     node_id=str(n.get("node_id", n.get("id", ""))),
                     alias=str(n.get("alias", n.get("name", ""))),
-                    snr_db=float(n.get("snr", 0.0)),
-                    rssi_dbm=float(n.get("rssi", -100.0)),
+                    snr_db=safe_float(n.get("snr"), 0.0),
+                    rssi_dbm=safe_float(n.get("rssi"), -100.0),
                     is_repeater=bool(n.get("is_repeater", False))
                 )
                 if self.storage:

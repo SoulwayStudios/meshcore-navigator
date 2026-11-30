@@ -430,3 +430,149 @@ def test_message_bubble_local_timezone_formatting(qapp):
     bubble = MessageBubble(msg)
     expected_local = datetime.fromisoformat("2026-09-20T14:30:00+00:00").astimezone().strftime("%H:%M")
     assert bubble.time_lbl.text() == expected_local
+
+
+def test_message_bubble_and_chat_widget_tolerate_null_and_invalid_snr(qapp, tmp_path):
+    """Regression test for GitHub Issue #17: null/invalid snr in stored message metadata must not crash ChatWidget."""
+    from PyQt6.QtWidgets import QLabel
+
+    storage = Storage(tmp_path / "null_snr_test.db")
+    msgs = [
+        MessageEnvelope(
+            id="m_null",
+            timestamp="2026-11-28T10:00:00Z",
+            sender_id="!a1",
+            sender_name="NodeNull",
+            channel="#yorkshire",
+            text="Message with null SNR",
+            metadata={"snr": None, "rssi": None, "sources": ["mqtt"]},
+        ),
+        MessageEnvelope(
+            id="m_invalid",
+            timestamp="2026-11-28T10:01:00Z",
+            sender_id="!a2",
+            sender_name="NodeInvalid",
+            channel="#yorkshire",
+            text="Message with invalid SNR",
+            metadata={"snr": "not-a-number"},
+        ),
+        MessageEnvelope(
+            id="m_str",
+            timestamp="2026-11-28T10:02:00Z",
+            sender_id="!a3",
+            sender_name="NodeStr",
+            channel="#yorkshire",
+            text="Message with numeric string SNR",
+            metadata={"snr": "8.5"},
+        ),
+        MessageEnvelope(
+            id="m_float",
+            timestamp="2026-11-28T10:03:00Z",
+            sender_id="!a4",
+            sender_name="NodeFloat",
+            channel="#yorkshire",
+            text="Message with float SNR",
+            metadata={"snr": 7.2},
+        ),
+    ]
+    for m in msgs:
+        storage.save_message(m)
+
+    chat = ChatWidget(storage=storage)
+    chat.set_target("#yorkshire")
+
+    def snr_labels(bubble):
+        return [lbl.text() for lbl in bubble.findChildren(QLabel) if lbl.text().startswith("SNR:")]
+
+    assert snr_labels(chat._bubbles["m_null"]) == []
+    assert snr_labels(chat._bubbles["m_invalid"]) == []
+    assert snr_labels(chat._bubbles["m_str"]) == ["SNR: +8.5dB"]
+    assert snr_labels(chat._bubbles["m_float"]) == ["SNR: +7.2dB"]
+
+
+def test_node_info_dialog_tolerates_null_snr_and_rssi(qapp, tmp_path):
+    """Verifies NodeInfoDialog renders N/A cleanly when snr/rssi metadata values are None or missing."""
+    from PyQt6.QtWidgets import QLabel
+    from meshcore_tray.ui.chat_widget import NodeInfoDialog
+
+    storage = Storage(tmp_path / "node_info_null.db")
+    for meta in ({"snr": None, "rssi": None}, {}):
+        msg = MessageEnvelope(
+            id="m_node_null",
+            sender_name="NullTelemNode",
+            sender_id="!deadbeef",
+            channel="#yorkshire",
+            text="Hello without RF telemetry",
+            metadata=meta,
+        )
+        dlg = NodeInfoDialog(msg, storage=storage)
+        label_texts = [lbl.text() for lbl in dlg.findChildren(QLabel)]
+        assert any("N/A" in t for t in label_texts)
+
+
+def test_sibling_widgets_and_storage_tolerate_null_snr(qapp, tmp_path):
+    """Verifies RepeaterConsoleWidget, FloodRowWidget, ByteInspectorDrawer, and Storage handle null SNR/RSSI."""
+    from meshcore_tray.core.models import NodeContact, PacketPathInfo
+    from meshcore_tray.ui.repeater_console import RepeaterConsoleWidget
+    from meshcore_tray.ui.heard_floods_view import FloodRowWidget, ByteInspectorDrawer
+
+    storage = Storage(tmp_path / "sibling_null_snr.db")
+
+    # Existing contact with valid SNR should not be overwritten with NULL by a null-SNR message
+    storage.save_contact(NodeContact(node_id="!rep1", alias="Yorks-Rep", snr_db=6.5, rssi_dbm=-81.0, is_repeater=True))
+    storage.save_message(
+        MessageEnvelope(
+            id="m_keep_telem",
+            sender_id="!rep1",
+            sender_name="Yorks-Rep",
+            channel="#yorkshire",
+            text="MQTT relay",
+            metadata={"snr": None, "rssi": None},
+        )
+    )
+    # New contact from null-SNR message should default cleanly rather than storing NULL
+    storage.save_message(
+        MessageEnvelope(
+            id="m_new_null",
+            sender_id="!new1",
+            sender_name="NewNode",
+            channel="#yorkshire",
+            text="First MQTT message",
+            metadata={"snr": None, "rssi": None},
+        )
+    )
+
+    c_rep = storage.get_contact("!rep1")
+    c_new = storage.get_contact("!new1")
+    assert c_rep is not None and c_rep.snr_db == 6.5 and c_rep.rssi_dbm == -81.0
+    assert c_new is not None and c_new.snr_db == 0.0 and c_new.rssi_dbm == -100.0
+
+    # RepeaterConsoleWidget with None contact telemetry and None message metadata
+    console = RepeaterConsoleWidget(storage=storage)
+    console.set_repeater(NodeContact(node_id="!rep_null", alias="NullRep", snr_db=None, rssi_dbm=None, is_repeater=True))
+    assert "SNR: N/A" in console.telemetry_badge.text()
+    console.handle_incoming_message(
+        MessageEnvelope(
+            id="rep_reply_1",
+            sender_id="!rep_null",
+            sender_name="NullRep",
+            text="Status OK",
+            metadata={"snr": None, "rssi": None, "is_repeater_response": True},
+        )
+    )
+
+    # FloodRowWidget & ByteInspectorDrawer with hop_snrs=[None]
+    path = PacketPathInfo(
+        packet_id="pkt-null-snr",
+        sender_id="!aabb",
+        sender_name="FloodNode",
+        hop_nodes=["RepA"],
+        hop_snrs=[None],
+        route_type="FLOOD",
+        payload_type="GRP_TXT",
+    )
+    row = FloodRowWidget(path)
+    assert not hasattr(row, "lbl_snr")
+    drawer = ByteInspectorDrawer()
+    drawer.inspect_path(path)
+    assert drawer.table.rowCount() >= 4

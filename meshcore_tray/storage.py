@@ -17,6 +17,16 @@ from meshcore_tray.core.event_bus import bus, EventType
 
 logger = logging.getLogger("meshcore_tray.storage")
 
+
+def _safe_optional_float(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
+
 def get_db_dir() -> Path:
     """Returns platform-appropriate database directory."""
     import os
@@ -887,7 +897,8 @@ class Storage:
                         rep_contact = known_rep_map[first_clean]
                         is_unknown_first = False
                         matched_channel = m["channel"] or "Public"
-                        matched_snr = meta.get("snr", 0.0)
+                        snr_val = _safe_optional_float(meta.get("snr"))
+                        matched_snr = snr_val if snr_val is not None else 0.0
                         matched_ts = m["timestamp"]
                         break
                     else:
@@ -898,7 +909,8 @@ class Storage:
                                 rep_contact = known_rep_map[h_clean]
                                 is_unknown_first = True
                                 matched_channel = m["channel"] or "Public"
-                                matched_snr = meta.get("snr", 0.0)
+                                snr_val = _safe_optional_float(meta.get("snr"))
+                                matched_snr = snr_val if snr_val is not None else 0.0
                                 matched_ts = m["timestamp"]
                                 break
                         if rep_contact:
@@ -1075,7 +1087,12 @@ class Storage:
                     """, (next_id, formatted_name, msg.timestamp))
 
             # Auto-record contact if incoming message (preserve existing favorite status, GPS coords, default 0)
+            recorded_contact = False
             if not msg.is_outgoing and msg.sender_name and msg.sender_name not in ("Unknown", "Anonymous"):
+                sender_key = msg.sender_id or msg.sender_name
+                meta = msg.metadata if isinstance(msg.metadata, dict) else {}
+                meta_snr = _safe_optional_float(meta.get("snr"))
+                meta_rssi = _safe_optional_float(meta.get("rssi"))
                 cursor.execute("""
                     INSERT OR REPLACE INTO contacts (
                         node_id, alias, is_favorite, last_seen, public_key, is_repeater, snr_db, rssi_dbm, latitude, longitude
@@ -1085,23 +1102,29 @@ class Storage:
                         ?,
                         COALESCE((SELECT public_key FROM contacts WHERE node_id = ?), ''),
                         COALESCE((SELECT is_repeater FROM contacts WHERE node_id = ?), 0),
-                        ?, ?,
+                        COALESCE(?, (SELECT snr_db FROM contacts WHERE node_id = ?), 0.0),
+                        COALESCE(?, (SELECT rssi_dbm FROM contacts WHERE node_id = ?), -100.0),
                         (SELECT latitude FROM contacts WHERE node_id = ?),
                         (SELECT longitude FROM contacts WHERE node_id = ?)
                     )
                 """, (
-                    msg.sender_id or msg.sender_name,
+                    sender_key,
                     msg.sender_name,
-                    msg.sender_id or msg.sender_name,
+                    sender_key,
                     msg.timestamp,
-                    msg.sender_id or msg.sender_name,
-                    msg.sender_id or msg.sender_name,
-                    msg.metadata.get("snr", 0.0),
-                    msg.metadata.get("rssi", -100.0),
-                    msg.sender_id or msg.sender_name,
-                    msg.sender_id or msg.sender_name
+                    sender_key,
+                    sender_key,
+                    meta_snr,
+                    sender_key,
+                    meta_rssi,
+                    sender_key,
+                    sender_key,
+                    sender_key
                 ))
+                recorded_contact = True
             conn.commit()
+            if recorded_contact:
+                self._invalidate_contact_cache()
 
         # Auto-discover regional scopes from channel and message hashtags
         try:
